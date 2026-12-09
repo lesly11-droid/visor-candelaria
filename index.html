@@ -379,7 +379,7 @@ function pintar(p) {
   p.el.select('.anio').property('hidden', !def.anual).select('.anio-txt').text(anio);
   p.el.select('.anio input').property('value', anio);
   p.el.select('.sin-datos').property('hidden', E.n > 0).text(E.n ? '' : def.elaboracion
-    ? 'Variable en elaboración: se calculará como valor residual del suelo con precios de mercado. Por ahora no tiene mapa.'
+    ? 'Variable en elaboración. No tiene mapa.'
     : 'Esta variable todavía está en cálculo: el mapa no tiene datos.');
   const estilo = f => {
     const x = valor(f, p.v), ex = excluida(f, p.v), fu = fuera(f);
@@ -404,7 +404,7 @@ function pintar(p) {
 // texto emergente de una manzana: valor de la variable, uso 2025 cuando interesa y plan en el que está
 function textoManzana(f, p) {
   const pr = f.properties, def = VARS[p.v];
-  let t = `<b>${pr.sector || 'Fuera de los 7 sectores catastrales'}</b> · manzana ${pr.cod}<br>${def.nom}: ${excluida(f, p.v) ? 'sin población residente (fuera del índice)' : fmt(valor(f, p.v), def.u)}`;
+  let t = `<b>${pr.sector || 'Fuera de los 7 sectores catastrales'}</b> · manzana ${pr.cod}<br>${def.nom}: ${excluida(f, p.v) ? 'sin población residente (fuera del índice)' : def.elaboracion ? 'en elaboración' : fmt(valor(f, p.v), def.u)}`;
   if (p.v === 'trat' && pr.trat_nom && !excluida(f, p.v)) t += `<br>Tratamiento dominante: ${pr.trat_nom}`;
   if (p.v === 'otros' && pr.res18 != null) t += `<br>${convertidas(pr)}`;
   else if (p.v === 'otros' && pr.uso25) t += `<br>Uso predominante 2025: ${pr.uso25}`;
