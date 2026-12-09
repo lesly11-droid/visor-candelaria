@@ -156,7 +156,9 @@ const VARS = {
                    [0.995, '#4a84ab', 'Mixta: renovación con otro tratamiento (0,73–0,97)'], [Infinity, '#1f5b7a', 'Renovación urbana (1)']]},
   lic:   {capa: 'v1', campo: 'lic', nom: 'Licencias urbanísticas 2018–2025', u: 'por ha', pts: 'licencias', d: 'Licencias aprobadas entre 2018 y 2025 por hectárea de manzana. Cada punto es una licencia.'},
   bic:   {capa: 'v1', campo: 'bic', nom: 'Patrimonio (BIC)', u: 'por ha', pts: 'bic', d: 'Bienes de interés cultural por hectárea de manzana. Cada punto es un inmueble BIC.'},
-  A1:    {capa: 'g', campo: 'A1', nom: 'Brecha de valor del suelo (brecha de renta)', u: '%', d: 'Cuánto más vale el suelo comparable mejor aprovechado del entorno (misma norma, a 500 m) que el de esta manzana: (potencial − actual) / actual, con el valor de referencia del suelo 2025. 0 % = la manzana ya está en el tope de su norma.'},
+  // la brecha se calculará como valor residual con precios de mercado (decisión de Lesly, 2026-12-09): sin mapa mientras tanto
+  A1:    {capa: 'g', campo: 'A1', nom: 'Brecha de renta', u: '%', elaboracion: true,
+          d: 'Diferencia entre la renta que el suelo podría captar con el mayor y mejor uso que permite la norma y la que capta en su uso actual (Smith, 1979). En elaboración: se calcula como valor residual con precios de mercado.'},
   A2:    {capa: 'g', campo: 'A2', nom: 'Licencias recientes (300 m)', u: 'por ha', radio: 'licencias', anios: [2022, 2025], pts: 'licencias', d: 'Licencias aprobadas entre 2022 y 2025 a menos de 300 m del centro de la manzana, por hectárea.'},
   B1:    {capa: 'g', campo: 'B1', nom: 'Mayores de 60 años', u: '%', d: '% de residentes de 60 años o más (Censo 2018): menor capacidad de enfrentar alzas de arriendo o impuestos.'},
   B2:    {capa: 'g', campo: 'B2', nom: 'Sin educación superior', u: '%', d: '% de residentes sin educación superior (Censo 2018).'},
@@ -191,7 +193,7 @@ const GRUPOS = [
 const NOTAS = {   // aclaraciones que acompañan a algunas comparaciones de la encuesta
   'val|var': 'A mide el <b>nivel</b>: qué tan cara está hoy la manzana (puede serlo desde antes de 2018). B mide el <b>cambio</b>: qué tan rápido se revalorizó entre 2018 y 2025.',
   'lic|bic': 'No son redundantes: las licencias miden la transformación física ya tramitada; los BIC, el patrimonio protegido, que atrae pero también limita lo que se puede construir.',
-  'A1|A2': 'La brecha mide la ganancia posible en la propia manzana (cuánto más vale el suelo comparable mejor aprovechado, bajo la misma norma); las licencias recientes, la inversión que ya llega al entorno (300 m).',
+  'A1|A2': 'La brecha de renta mide la ganancia posible en la propia manzana si se aprovechara el mejor uso que permite la norma (en elaboración, sin mapa); las licencias recientes, la inversión que ya llega al entorno (300 m).',
 };
 
 let D, P = [], sel = null, sectorSel = '', anio = 2025, grupo = null, pregunta = null, sincronizando = false;
@@ -300,7 +302,7 @@ function encuadrar(inicial) {
   P[0].map.fitBounds(b, {padding: [10, 10], animate: !inicial});
 }
 
-const valor = (f, v) => { const p = f.properties, def = VARS[v]; if (def.anual) return p.vref ? (p.vref[String(anio)] ?? null) : null;
+const valor = (f, v) => { const p = f.properties, def = VARS[v]; if (def.elaboracion) return null; if (def.anual) return p.vref ? (p.vref[String(anio)] ?? null) : null;
   let x = p[def.campo]; if ((x == null || x === '') && def.alt) x = p[def.alt]; return x == null || x === '' ? null : +x; };
 const excluida = (f, v) => (f.properties.filtro || '').startsWith('EXCLUIDA');
 // viviendas de 2018 que en 2025 tienen otro destino catastral, por destino de llegada (tabla de predios por CHIP de Danny, G4)
@@ -376,7 +378,9 @@ function pintar(p) {
     .attr('aria-pressed', k => k === p.v).on('click', (e, k) => { p.v = k; pintar(p); ficha(); });
   p.el.select('.anio').property('hidden', !def.anual).select('.anio-txt').text(anio);
   p.el.select('.anio input').property('value', anio);
-  p.el.select('.sin-datos').property('hidden', E.n > 0).text(E.n ? '' : 'Esta variable todavía está en cálculo: el mapa no tiene datos.');
+  p.el.select('.sin-datos').property('hidden', E.n > 0).text(E.n ? '' : def.elaboracion
+    ? 'Variable en elaboración: se calculará como valor residual del suelo con precios de mercado. Por ahora no tiene mapa.'
+    : 'Esta variable todavía está en cálculo: el mapa no tiene datos.');
   const estilo = f => {
     const x = valor(f, p.v), ex = excluida(f, p.v), fu = fuera(f);
     return {color: fu ? '#5d6b75' : '#ffffff', weight: fu ? 1 : .6, opacity: .9, dashArray: fu ? '4 3' : (x == null && !ex ? '3 3' : null),
@@ -414,7 +418,7 @@ function leyenda(p) {
   const def = VARS[p.v], E = p.E, L0 = p.el.select('.leyenda'); L0.selectAll('*').remove();
   const titulo = def.nom + (def.anual ? ` ${anio}` : '') + (def.u === '$' ? ' ($ por m²)' : def.u ? ` (${def.u})` : '');
   L0.append('div').attr('class', 'tit').text(titulo);
-  if (!E.n) { L0.append('div').attr('class', 'nota').text('Sin datos todavía.'); return; }
+  if (!E.n) { L0.append('div').attr('class', 'nota').text(def.elaboracion ? 'En elaboración.' : 'Sin datos todavía.'); return; }
   if (def.clases) {
     L0.append('div').attr('class', 'nota').text('Más oscuro = la norma permite transformar más · tratamiento del POT (puntaje)');
     def.clases.forEach(c => fila(L0, 'sw', c[1], c[2]));
@@ -569,10 +573,7 @@ function ficha() {
     }
     if (def.planes) der.append('p').html(sp.C5_dentro ? `<b>Planes:</b> la manzana está dentro de ${sp.C5_dentro} (distancia 0).` : `<b>Planes:</b> el más cercano a pie es ${sp.C5_plan || 'sin dato'}: <b>${fmt(sp.C5_cam, 'm')}</b> caminando; ${fmt(sp.C5_recta, 'm')} en línea recta.`);
     if (v === 'trat' && sp.trat_nom) der.append('p').html(`<b>Tratamiento dominante:</b> ${sp.trat_nom}.`);
-    if (v === 'A1') der.append('p').html(sp.A1 == null
-      ? `<b>Brecha de valor del suelo:</b> sin valor de referencia del suelo en 2025; no se calcula.`
-      : `<b>Brecha de valor del suelo:</b> el suelo de esta manzana vale <b>${fmt(sp.A1_vas, '$')}</b> por m² (referencia UAECD 2025). Las ${sp.A1_n} manzanas comparables (${sp.A1_norma}, a ${sp.A1_r} m) alcanzan <b>${fmt(sp.A1_vp, '$')}</b> por m² en su percentil 90: brecha de <b>${fmt(sp.A1, '%')}</b>.`
-        + (sp.A1_ic != null && sp.A1_icp != null ? ` Intensidad construida: ${fmt(sp.A1_ic, '')} m² construidos por m² de terreno, frente a ${fmt(sp.A1_icp, '')} en las comparables.` : ''));
+    if (v === 'A1') der.append('p').html('<b>Brecha de renta:</b> en elaboración; se calculará como valor residual del suelo con precios de mercado.');
   });
   if (!der.selectAll('*').size()) der.append('p').attr('class', 'm').text('Pase el cursor por los puntos del mapa para ver su distancia a esta manzana.');
 }
