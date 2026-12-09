@@ -150,7 +150,10 @@ const VARS = {
   tm1:   {capa: 'v1', campo: 'tm_cam', alt: 'tm_recta', nom: 'Cercanía a TransMilenio', u: 'm', s: -1, pts: 'estaciones_tm', d: 'Distancia caminando por las calles hasta la estación de TransMilenio más cercana (OSRM peatonal).'},
   otros: {capa: 'v1', campo: 'otros', nom: 'Vivienda convertida en otros usos', u: '%', d: '% de predios que eran vivienda en 2018 y en 2025 figuran como comercio, servicios o uso educativo. Al pasar el cursor o elegir la manzana se muestra cómo se reparten hoy sus predios por destino catastral (residencial, comercio, dotacional…), que es a donde ha ido a parar la vivienda convertida.'},
   tur:   {capa: 'v1', campo: 'tur', nom: 'Oferta turística en la manzana', u: 'por ha', pts: 'turismo', d: 'Vivienda turística y alojamientos por hectárea dentro de la propia manzana.'},
-  trat:  {capa: 'v1', campo: 'trat', nom: 'Norma (tratamiento urbanístico)', u: '', d: 'Qué tanto permite transformar la norma del POT: 0 = conservación, 1 = renovación urbana.'},
+  trat:  {capa: 'v1', campo: 'trat', nom: 'Norma (tratamiento urbanístico)', u: '', d: 'Qué tanto permite transformar la norma del POT: conservación 0,35; mejoramiento integral 0,60; renovación urbana 1. Si la manzana tiene varios tratamientos, se promedian según su área.',
+          // clases fijas por tipo de tratamiento en vez de Jenks: [límite superior, color, rótulo]
+          clases: [[0.5, '#e1ecf2', 'Conservación (0,35)'], [0.61, '#7eaeca', 'Mejoramiento integral (0,60)'],
+                   [0.995, '#4a84ab', 'Mixta: renovación con otro tratamiento (0,73–0,97)'], [Infinity, '#1f5b7a', 'Renovación urbana (1)']]},
   lic:   {capa: 'v1', campo: 'lic', nom: 'Licencias urbanísticas 2018–2025', u: 'por ha', pts: 'licencias', d: 'Licencias aprobadas entre 2018 y 2025 por hectárea de manzana. Cada punto es una licencia.'},
   bic:   {capa: 'v1', campo: 'bic', nom: 'Patrimonio (BIC)', u: 'por ha', pts: 'bic', d: 'Bienes de interés cultural por hectárea de manzana. Cada punto es un inmueble BIC.'},
   A1:    {capa: 'g', campo: 'A1', nom: 'Brecha de valor del suelo (brecha de renta)', u: '%', d: 'Cuánto más vale el suelo comparable mejor aprovechado del entorno (misma norma, a 500 m) que el de esta manzana: (potencial − actual) / actual, con el valor de referencia del suelo 2025. 0 % = la manzana ya está en el tope de su norma.'},
@@ -345,6 +348,8 @@ function escala(p) {
   const vals = capa.features.filter(f => !excluida(f, p.v)).map(f => valor(f, p.v)).filter(x => x != null && !isNaN(x)).sort(d3.ascending);
   if (!vals.length) return {n: 0};
   const min = vals[0], max = vals[vals.length - 1];
+  if (def.clases) return {n: vals.length, min, max, cortes: [], capa,
+    esc: d3.scaleThreshold().domain(def.clases.slice(0, -1).map(c => c[0])).range(def.clases.map(c => c[1]))};
   let cortes = jenks(vals, 5);
   // una clase con muy pocas manzanas (atípicos) se funde con su vecina, para que la leyenda no tenga rangos casi vacíos
   const minimo = Math.max(3, Math.round(0.03 * vals.length));
@@ -396,6 +401,7 @@ function pintar(p) {
 function textoManzana(f, p) {
   const pr = f.properties, def = VARS[p.v];
   let t = `<b>${pr.sector || 'Fuera de los 7 sectores catastrales'}</b> · manzana ${pr.cod}<br>${def.nom}: ${excluida(f, p.v) ? 'sin población residente (fuera del índice)' : fmt(valor(f, p.v), def.u)}`;
+  if (p.v === 'trat' && pr.trat_nom && !excluida(f, p.v)) t += `<br>Tratamiento dominante: ${pr.trat_nom}`;
   if (p.v === 'otros' && pr.res18 != null) t += `<br>${convertidas(pr)}`;
   else if (p.v === 'otros' && pr.uso25) t += `<br>Uso predominante 2025: ${pr.uso25}`;
   if (excluida(f, p.v) && pr.uso25 && p.v !== 'otros') t += `<br>Uso predominante 2025: ${pr.uso25}`;
@@ -409,9 +415,14 @@ function leyenda(p) {
   const titulo = def.nom + (def.anual ? ` ${anio}` : '') + (def.u === '$' ? ' ($ por m²)' : def.u ? ` (${def.u})` : '');
   L0.append('div').attr('class', 'tit').text(titulo);
   if (!E.n) { L0.append('div').attr('class', 'nota').text('Sin datos todavía.'); return; }
-  L0.append('div').attr('class', 'nota').text((def.s === -1 ? 'Más oscuro = más cerca' : 'Más oscuro = valor más alto') + ' · clases por cortes naturales (Jenks)');
-  const lims = [E.min, ...E.cortes, E.max];
-  E.esc.range().forEach((c, i) => fila(L0, 'sw', c, lims[i] === lims[i + 1] ? fmtClase(lims[i], def) : `${fmtClase(lims[i], def)} – ${fmtClase(lims[i + 1], def)}`));
+  if (def.clases) {
+    L0.append('div').attr('class', 'nota').text('Más oscuro = la norma permite transformar más · tratamiento del POT (puntaje)');
+    def.clases.forEach(c => fila(L0, 'sw', c[1], c[2]));
+  } else {
+    L0.append('div').attr('class', 'nota').text((def.s === -1 ? 'Más oscuro = más cerca' : 'Más oscuro = valor más alto') + ' · clases por cortes naturales (Jenks)');
+    const lims = [E.min, ...E.cortes, E.max];
+    E.esc.range().forEach((c, i) => fila(L0, 'sw', c, lims[i] === lims[i + 1] ? fmtClase(lims[i], def) : `${fmtClase(lims[i], def)} – ${fmtClase(lims[i + 1], def)}`));
+  }
   fila(L0, 'sw', '#cfd2cc', 'Sin población residente (fuera del índice)');
   if (def.capa === 'v1') fila(L0, 'fuera', '#5d6b75', 'Unidad fuera de los 7 sectores catastrales (límite de la localidad)');
   if (def.pts && p.puntosOn) fila(L0, def.pts === 'lotes_educativos' ? 'lote' : 'punto', PUNTOS[def.pts][1], PUNTOS[def.pts][0] + (def.anios ? ` (${def.anios[0]}–${def.anios[1]})` : ''));
